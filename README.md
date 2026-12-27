@@ -1,42 +1,42 @@
-# OpenScreamer per Nintendo Switch 2
+# OpenScreamer for Nintendo Switch 2
 
-Patch e script per compilare [OpenScreamer](https://github.com/ItsDanik/openscreamer) (Screamer e Screamer 2)
-come homebrew per Switch 2 con kaiHEN. Compilato e provato su console.
+Patch and scripts to build [OpenScreamer](https://github.com/ItsDanik/openscreamer) (Screamer and Screamer 2)
+as Switch 2 homebrew for kaiHEN. Built and tested on real hardware.
 
-Il repository **non contiene giochi, dati di gioco né binari**: servono i file della tua copia originale.
+This repository **contains no games, game data or binaries**: you need the files from your own original copy.
 
-## Compilare (Linux o WSL, con git e Docker)
+## Building (Linux or WSL, with git and Docker)
 
     bash build.sh
 
-Se Docker richiede i permessi: `sudo bash build.sh`. Il risultato è `out/openscreamer.nro`.
+If Docker requires root: `sudo bash build.sh`. The result is `out/openscreamer.nro`.
 
-## Scheda SD
+## SD card
 
     /switch/openscreamer/openscreamer.nro
     /switch/openscreamer/screamer/     (DATA, GFX)
-    /switch/openscreamer/screamer2/    (DATA, GFX, music facoltativa)
+    /switch/openscreamer/screamer2/    (DATA, GFX, optional music)
 
-Basta anche uno solo dei due giochi. Avvio da hbmenu. Log: `/switch/openscreamer/openscreamer.log`
+Either game alone is enough. Launch from hbmenu. Log file: `/switch/openscreamer/openscreamer.log`
 
-## Note
+## Notes
 
-- Uscita video a 1080p con filtro `linear`; nel gioco conviene scegliere la risoluzione 640x400.
-- Su ARM64 parte dei calcoli di Screamer 2 usa una precisione diversa dall'originale.
+- Video output is 1080p with `linear` filtering; selecting the 640x400 resolution in game is recommended.
+- On ARM64, some Screamer 2 calculations use a different precision from the original.
 
-## Avvertenze
+## Warning
 
-Usare una console modificata può portare al ban online e gli homebrew possono danneggiarla.
-Tutto a tuo rischio, senza alcuna garanzia. Progetto non affiliato a Nintendo né ai titolari dei giochi.
+Using a modified console can get you banned online, and homebrew can damage it.
+Use at your own risk, with no warranty. Not affiliated with Nintendo or the game rights holders.
 
-## Ringraziamenti
+## Credits
 
 - [ItsDanik](https://github.com/ItsDanik/openscreamer): OpenScreamer
 - [ouncebrew](https://github.com/ouncebrew): kaiHEN, libounce, ounce-devkit, OunceVK
-- [devkitPro](https://devkitpro.org) e [switchbrew](https://github.com/switchbrew/libnx): devkitA64 e libnx
-- [SDL](https://libsdl.org) e [Mesa](https://mesa3d.org)
-- **Claude** (Anthropic): ha scritto l'adattamento per Switch 2 e gli script; compilazione e prove su console sono dell'autore del repository
+- [devkitPro](https://devkitpro.org) and [switchbrew](https://github.com/switchbrew/libnx): devkitA64 and libnx
+- [SDL](https://libsdl.org) and [Mesa](https://mesa3d.org)
+- **Claude** (Anthropic): wrote the Switch 2 adaptation and the scripts; building and console testing were done by the repository author
 
-## Licenza
+## License
 
-GPL-3.0 (vedi `LICENSE`), come OpenScreamer.
+GPL-3.0 (see `LICENSE`), same as OpenScreamer.

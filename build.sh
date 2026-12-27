@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compila OpenScreamer per Switch 2 (servono git e Docker)
+# Build OpenScreamer for Switch 2 (needs git and Docker)
 set -e
 cd "$(dirname "$0")"
 SRC=work/openscreamer

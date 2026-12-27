@@ -1,5 +1,5 @@
 #!/bin/bash
-# eseguito dentro il container, nella cartella dei sorgenti
+# runs inside the container, in the source folder
 set -e
 git config --global --add safe.directory '*'
 source "$DEVKITPRO/switch2vars.sh"
