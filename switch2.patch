@@ -1,0 +1,191 @@
+diff --git a/port/CMakeLists.txt b/port/CMakeLists.txt
+index 645a112..f01ab87 100644
+--- a/port/CMakeLists.txt
++++ b/port/CMakeLists.txt
+@@ -59,6 +59,47 @@ if(MISTER_HYBRID)
+   set(OS_COMPILED os_objects)
+   set(SDL2_LIBRARIES ${SDL2_STATIC_LDFLAGS})
+   set(SDL2_LIBRARY_DIRS ${SDL2_STATIC_LIBRARY_DIRS})
++elseif(NINTENDO_SWITCH2)
++  # The port puts its statics back between its parts (port.c): only ITS statics,
++  # not those of SDL / libounce.  The sources go into one archive, which the
++  # linker script places between __start_osdata .. / __start_osbss ..
++  enable_language(C)
++  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/stub.c "typedef int os_stub;\n")
++  add_library(osgame STATIC ${OS_SOURCES})
++  target_compile_definitions(osgame PRIVATE OS_OWN_SECTIONS=1)
++  target_compile_options(osgame PRIVATE -fno-common -fsigned-char -ffp-contract=off)
++  target_include_directories(osgame PRIVATE ${SDL2_STATIC_INCLUDE_DIRS} ${CMAKE_CURRENT_BINARY_DIR})
++
++  file(READ ${NX_ROOT}/switch.ld LD)
++  set(D "*(.data .data.* .gnu.linkonce.d.*)")
++  set(B "*(.bss .bss.* .gnu.linkonce.b.*)")
++  string(FIND "${LD}" "${D}" AT_D)
++  string(FIND "${LD}" "${B}" AT_B)
++  if(AT_D EQUAL -1 OR AT_B EQUAL -1)
++    message(FATAL_ERROR "switch.ld has changed: update port/CMakeLists.txt")
++  endif()
++  string(REPLACE "${D}" "__start_osdata = .;\n\t\t*libosgame.a:*(.data .data.*)\n\t\t__stop_osdata = .;\n\t\t${D}" LD "${LD}")
++  string(REPLACE "${B}" "__start_osbss = .;\n\t\t*libosgame.a:*(.bss .bss.*)\n\t\t__stop_osbss = .;\n\t\t${B}" LD "${LD}")
++  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/os.ld "${LD}")
++  file(READ ${NX_ROOT}/switch.specs SPECS)
++  string(REGEX REPLACE "-T [^ ]*switch\\.ld" "-T ${CMAKE_CURRENT_BINARY_DIR}/os.ld" SPECS2 "${SPECS}")
++  # (the specs write the path as  %:getenv(DEVKITPRO /lib.../switch.ld) )
++  string(REGEX REPLACE "-T %:getenv\\([^)]*switch\\.ld\\)" "-T ${CMAKE_CURRENT_BINARY_DIR}/os.ld" SPECS2 "${SPECS2}")
++  if(SPECS2 STREQUAL SPECS)
++    message(FATAL_ERROR "switch.specs has changed: update port/CMakeLists.txt")
++  endif()
++  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/os.specs "${SPECS2}")
++  string(REGEX REPLACE "-specs=[^ ]*switch\\.specs" "-specs=${CMAKE_CURRENT_BINARY_DIR}/os.specs" CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
++  if(NOT CMAKE_EXE_LINKER_FLAGS MATCHES "os\\.specs")
++    message(FATAL_ERROR "no switch.specs in the linker flags: ${CMAKE_EXE_LINKER_FLAGS}")
++  endif()
++
++  add_executable(openscreamer ${CMAKE_CURRENT_BINARY_DIR}/stub.c)
++  target_link_libraries(openscreamer PRIVATE -Wl,--whole-archive osgame -Wl,--no-whole-archive)
++  set(SDL2_LIBRARIES ${SDL2_STATIC_LDFLAGS})
++  set(SDL2_LIBRARY_DIRS ${SDL2_STATIC_LIBRARY_DIRS})
++  set(OS_VERSION_FOR osgame)
++  set(OS_COMPILED osgame)
+ else()
+   add_executable(openscreamer ${OS_SOURCES})
+   set(OS_VERSION_FOR openscreamer)
+@@ -72,7 +113,7 @@ add_custom_target(os_version
+   BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/os_version.h)
+ add_dependencies(${OS_VERSION_FOR} os_version)
+ 
+-if(NOT MISTER_HYBRID)
++if(NOT MISTER_HYBRID AND NOT NINTENDO_SWITCH2)
+   target_include_directories(openscreamer PRIVATE ${SDL2_INCLUDE_DIRS} ${CMAKE_CURRENT_BINARY_DIR})
+ endif()
+ target_link_directories(openscreamer PRIVATE ${SDL2_LIBRARY_DIRS})
+@@ -119,3 +160,8 @@ if(MISTER_HYBRID)
+   list(APPEND S2_OPTS "-fno-fast-math")
+ endif()
+ set_source_files_properties(src/s2_hooks.c PROPERTIES COMPILE_OPTIONS "${S2_OPTS}")
++
++if(NINTENDO_SWITCH2)
++  nx_generate_nacp(openscreamer.nacp NAME "OpenScreamer" AUTHOR "ItsDanik" VERSION "0.6.0b")
++  nx_create_nro(openscreamer NACP openscreamer.nacp)
++endif()
+diff --git a/port/src/main.c b/port/src/main.c
+index c4eda6f..fffa3e4 100644
+--- a/port/src/main.c
++++ b/port/src/main.c
+@@ -393,6 +393,8 @@ static SDL_Window *sys_window(SDL_Renderer **ren)
+         /* MISTER: the window is the core's screen, as big as the picture (its
+            size picks the video mode) */
+         win = SDL_CreateWindow("OpenScreamer", 0, 0, FB_W, FB_H, 0);
++#elif defined(__SWITCH__)
++        win = SDL_CreateWindow("OpenScreamer", 0, 0, 1920, 1080, 0); SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");   /* 4:3 letterboxed inside */
+ #else
+         win = SDL_CreateWindow("OpenScreamer", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                960, 720, SDL_WINDOW_RESIZABLE);
+diff --git a/port/src/port.c b/port/src/port.c
+index ffebb1e..bdfe809 100644
+--- a/port/src/port.c
++++ b/port/src/port.c
+@@ -217,7 +217,7 @@ static ssize_t mem_read(void *c, char *out, size_t n)
+     return (ssize_t)n;
+ }
+ 
+-static int mem_seek(void *c, off64_t *pos, int whence)
++static int mem_seek(void *c, off_t *pos, int whence)
+ {
+     membuf *m = c;
+     long to = whence == SEEK_SET ? (long)*pos : whence == SEEK_CUR ? m->at + (long)*pos : m->len + (long)*pos;
+@@ -291,7 +291,7 @@ static FILE *packed_open(const char *rel)
+         membuf *m = malloc(sizeof *m);
+         if (!m) { free(buf); return NULL; }
+         m->bytes = buf; m->len = real; m->at = 0;
+-        static const cookie_io_functions_t io = { mem_read, NULL, mem_seek, mem_close };
++        static const cookie_io_functions_t io = { (cookie_read_function_t *)mem_read, NULL, (cookie_seek_function_t *)mem_seek, (cookie_close_function_t *)mem_close };
+         FILE *f = fopencookie(m, "rb", io);
+         if (!f) { free(buf); free(m); }
+         return f;
+@@ -675,6 +675,9 @@ void os_init(int argc, char **argv)
+     exe[n < sizeof exe ? n : 0] = 0;
+     for (char *c = exe; *c; c++) if (*c == '\\') *c = '/';
+     { char *s = strrchr(exe, '/'); if (n > 0 && s) *s = 0; else strcpy(exe, "."); }
++#elif defined(__SWITCH__)
++    /* Switch: no /proc; everything lives in one folder of the SD card */
++    snprintf(exe, sizeof exe, "sdmc:/switch/openscreamer");
+ #else
+     ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+     if (n > 0) { exe[n] = 0; char *s = strrchr(exe, '/'); if (s) *s = 0; } else strcpy(exe, ".");
+@@ -713,6 +716,9 @@ void os_init(int argc, char **argv)
+     }
+     K->game = game ? game : 1;
+     game_dirs();
++#ifdef __SWITCH__
++    if (!home) home = exe;
++#endif
+     if (home) snprintf(K->home, sizeof K->home, "%s", home);
+     else if (is_file(".", "openscreamer.cfg") || is_file(".", "openscreamer.records") || is_file(".", "openscreamer.champ"))
+         strcpy(K->home, ".");
+@@ -741,6 +747,14 @@ void os_init(int argc, char **argv)
+     }
+ #ifdef _WIN32
+     win_output();
++#endif
++#ifdef __SWITCH__
++    {   /* no console: messages go to a log file */
++        char log[900];
++        snprintf(log, sizeof log, "%s/openscreamer.log", K->home);
++        if (freopen(log, "w", stdout)) freopen(log, "a", stderr);
++        setvbuf(stdout, NULL, _IONBF, 0); setvbuf(stderr, NULL, _IONBF, 0);
++    }
+ #endif
+     if (!is_dir(K->data)) {
+         printf("Checking game data ... FAILED\n");
+diff --git a/port/src/s2_mem.h b/port/src/s2_mem.h
+index 6c0c016..eade220 100644
+--- a/port/src/s2_mem.h
++++ b/port/src/s2_mem.h
+@@ -63,7 +63,17 @@ typedef int64_t  longlong;
+  * word round the game's routines.  (Other processors: not done -- there the sums would have
+  * to be written out in doubles.)
+  */
++#ifdef __aarch64__
++/* ARM64: long double is 128-bit software arithmetic there; the game wants 53 bits */
++typedef double float10;
++#define cosl   cos
++#define sinl   sin
++#define atan2l atan2
++#define truncl trunc
++#define fabsl  fabs
++#else
+ typedef long double float10;
++#endif
+ #if defined(__i386__) || defined(__x86_64__)
+ #define S2_FPU_IN  unsigned short s2_cw_was_, s2_cw_ = 0x127f; __asm__ volatile("fnstcw %0" : "=m"(s2_cw_was_)); __asm__ volatile("fldcw %0" : : "m"(s2_cw_))
+ #define S2_FPU_OUT __asm__ volatile("fldcw %0" : : "m"(s2_cw_was_))
+@@ -77,10 +87,10 @@ typedef uint8_t  bool;
+ #define false 0
+ #endif
+ /* (the processor's own functions give their answers to the same 53 bits) */
+-#define fcos(x)  ((long double)(double)cosl((long double)(x)))
+-#define fsin(x)  ((long double)(double)sinl((long double)(x)))
+-#define fsqrt(x) ((long double)sqrt((double)(x)))
+-#define SQRT(x)  ((long double)sqrt((double)(x)))
++#define fcos(x)  ((float10)(double)cosl((float10)(x)))
++#define fsin(x)  ((float10)(double)sinl((float10)(x)))
++#define fsqrt(x) ((float10)sqrt((double)(x)))
++#define SQRT(x)  ((float10)sqrt((double)(x)))
+ /* the program's arc cosine (0x4ea98) is pi/2 - atan(x / sqrt(1 - x x)); when 1 - x x is
+    negative its square root reports a domain error and the arc tangent is skipped: taken as 0
+    here.  (With plain acos a cosine of 1.0000001 gave a NaN heading, and the loop that brings
+@@ -94,10 +104,10 @@ typedef uint8_t  bool;
+ static inline uint32_t s2_f32bits(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
+ static inline uint64_t s2_f64bits(double v) { uint64_t u; memcpy(&u, &v, 8); return u; }
+ static inline double s2_acos(double x) { return x * x <= 1.0 ? acos(x) : 0.0; }
+-#define fpatan(y, x) ((long double)(double)atan2l((long double)(y), (long double)(x)))
++#define fpatan(y, x) ((float10)(double)atan2l((float10)(y), (float10)(x)))
+ /* the game's float-to-whole-number helper (0x4ea12) cuts the fraction off */
+-#define ROUND(x) truncl((long double)(x))
+-#define ABS(x)   fabsl((long double)(x))
++#define ROUND(x) truncl((float10)(x))
++#define ABS(x)   fabsl((float10)(x))
+ #define CONCAT44(hi, lo) (((int64_t)(int32_t)(hi) << 32) | (uint32_t)(lo))
+ #define CONCAT22(hi, lo) ((uint32_t)(uint16_t)(hi) << 16 | (uint16_t)(lo))
+ #define CONCAT11(hi, lo) ((uint16_t)((uint8_t)(hi) << 8 | (uint8_t)(lo)))
