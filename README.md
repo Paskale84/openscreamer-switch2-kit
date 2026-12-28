@@ -19,6 +19,13 @@ If Docker requires root: `sudo bash build.sh`. The result is `out/openscreamer.n
 
 Either game alone is enough. Launch from hbmenu. Log file: `/switch/openscreamer/openscreamer.log`
 
+## Vibration fix (Screamer 2)
+
+The player's car no longer shakes at speed. It is now placed relative to the camera (floating point was
+too coarse far from the middle of the map), and the movement of the body on its springs is smoothed for
+display only; the game's physics is unchanged. If you built an earlier version of this kit, delete the
+`work/` folder before building again.
+
 ## Notes
 
 - Video output is 1080p with `linear` filtering; selecting the 640x400 resolution in game is recommended.

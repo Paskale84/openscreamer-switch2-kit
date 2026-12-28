@@ -69,7 +69,7 @@ index 645a112..f01ab87 100644
 +  nx_create_nro(openscreamer NACP openscreamer.nacp)
 +endif()
 diff --git a/port/src/main.c b/port/src/main.c
-index c4eda6f..fffa3e4 100644
+index c4eda6f..4f02553 100644
 --- a/port/src/main.c
 +++ b/port/src/main.c
 @@ -393,6 +393,8 @@ static SDL_Window *sys_window(SDL_Renderer **ren)
@@ -81,6 +81,75 @@ index c4eda6f..fffa3e4 100644
  #else
          win = SDL_CreateWindow("OpenScreamer", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                 960, 720, SDL_WINDOW_RESIZABLE);
+@@ -1094,6 +1096,17 @@ static void view_setup(const camera *cam)
+  * World (X east, Y north, Z up) -> view.  yaw is measured from +X, so forward
+  * is (cos yaw, sin yaw) and RIGHT = forward x up = (sin yaw, -cos yaw).
+  */
++/* Switch 2: as to_view, for a point already given from the camera's place */
++static void to_view_near(const float d[3], vtx *o)
++{
++    const float fx = g_vc * d[0] + g_vs * d[1];
++    const float x = g_vs * d[0] - g_vc * d[1];
++    const float y = g_vcp * d[2] - g_vsp * fx;
++    o->x = x * g_vcr + y * g_vsr;
++    o->y = y * g_vcr - x * g_vsr;
++    o->z = g_vsp * d[2] + g_vcp * fx;
++}
++
+ static void to_view(const float w[3], vtx *o)
+ {
+     float dx = w[0] - g_cam.x, dy = w[1] - g_cam.y, dz = w[2] - g_cam.z;
+@@ -2186,6 +2199,8 @@ static void draw_object(const scene_object *so, int id, int pass,
+             if (q_block_at[bi] != q_stamp) {
+                 static const float unit[4][3] = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+                 float img[4][3];
++                scene_object near = *so;
++                near.x -= g_cam.x; near.y -= g_cam.y; near.z -= g_cam.z;
+                 for (int a = 0; a < 4; a++) {
+                     vec3 lv = { unit[a][0], unit[a][1], unit[a][2] };
+                     if (wheel) {
+@@ -2203,8 +2218,8 @@ static void draw_object(const scene_object *so, int id, int pass,
+                     }
+                     float wp[3];
+                     vtx o;
+-                    place(so, c, sn, &lv, wp);
+-                    to_view(wp, &o);
++                    place(&near, c, sn, &lv, wp);
++                    to_view_near(wp, &o);
+                     img[a][0] = o.x; img[a][1] = o.y; img[a][2] = o.z;
+                 }
+                 for (int a = 0; a < 3; a++) {
+@@ -3558,9 +3573,29 @@ static float s2_every(void) { return 1.0f / s2_hz(); }         /* seconds betwee
+ static s2_car_state    g_s2_was[S2_CARS], g_s2_is[S2_CARS];
+ static s2_camera_state g_s2_cam_was, g_s2_cam_is;
+ 
++/* Switch 2: the body on its springs shook at speed; what is drawn is averaged over
++   three of the game's frames (the game's own numbers are not touched) */
++static void s2_calm(int i)
++{
++    static float h[S2_CARS][3][2];
++    s2_car_state *c = &g_s2_is[i];
++    const float now[3] = { c->body_pitch, c->body_roll, (float)c->body_lift };
++    float out[3];
++    for (int k = 0; k < 3; k++) {
++        const float turn = k < 2 ? 6.2831853f : 0.0f, a = h[i][k][0], b = h[i][k][1];
++        const float da = turn ? remainderf(a - b, turn) : a - b, dn = turn ? remainderf(now[k] - b, turn) : now[k] - b;
++        out[k] = b + 0.25f * (da + dn);
++        h[i][k][0] = b;
++        h[i][k][1] = now[k];
++    }
++    c->body_pitch = out[0];
++    c->body_roll = out[1];
++    c->body_lift = (int)lroundf(out[2]);
++}
++
+ static void s2_race_read(void)
+ {
+-    for (int i = 0; i < g_s2_on; i++) { g_s2_was[i] = g_s2_is[i]; s2_car(i, &g_s2_is[i]); }
++    for (int i = 0; i < g_s2_on; i++) { g_s2_was[i] = g_s2_is[i]; s2_car(i, &g_s2_is[i]); s2_calm(i); }
+     {   /* the sparks and the obstacles, by the game's own record numbers */
+         s2_spark sp[S2_SPARKS]; s2_obstacle ob[S2_OBST];
+         const int ns = s2_sparks(sp, S2_SPARKS), no = s2_obstacles(ob, S2_OBST);
 diff --git a/port/src/port.c b/port/src/port.c
 index ffebb1e..bdfe809 100644
 --- a/port/src/port.c
